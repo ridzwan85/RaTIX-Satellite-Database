@@ -1,12 +1,12 @@
 {
-  "file": "data/active-20261128T200045Z.json",
+  "file": "data/active-20261129T072505Z.json",
   "format": "CelesTrak GP JSON",
   "latest_epoch_utc": "2026-11-29T07:58:22.550016Z",
   "metadata_source_url": "https://celestrak.org/pub/satcat.csv",
   "record_count": 16929,
   "schema_version": 1,
-  "sha256": "fc2dfbc81f87b1485b7bd57f5354a86aab58f61f3539daa819c39bf025a8606c",
+  "sha256": "1d1a8b55e4d330f632c86b3d10df0eaa77a3e8a09f8842c69312ab7dccdb0de4",
   "source": "CelesTrak GP active group + SATCAT metadata",
   "source_url": "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json",
-  "updated_at_utc": "2026-11-28T20:00:45.959848Z"
+  "updated_at_utc": "2026-11-29T07:25:05.851145Z"
 }
