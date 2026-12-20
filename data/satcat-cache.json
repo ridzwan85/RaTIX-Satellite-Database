@@ -1,7 +1,7 @@
 {
-  "downloaded_at_utc": "2026-12-19T05:09:17.126325Z",
-  "record_count": 71673,
-  "sha256": "d908165662e036084ed13ef48abaeacb7016401f030bf076e226395c69eb4be9",
+  "downloaded_at_utc": "2026-12-20T12:12:40.856898Z",
+  "record_count": 71675,
+  "sha256": "6f511f6e00cd159e698fa176931e978c5d5759da6fb03db0d2e1806d636f54ed",
   "source": "CelesTrak SATCAT CSV",
   "source_url": "https://celestrak.org/pub/satcat.csv"
 }
