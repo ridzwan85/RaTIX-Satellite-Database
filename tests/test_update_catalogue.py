@@ -78,10 +78,16 @@ class CatalogueValidationTests(unittest.TestCase):
         self.assertEqual(enriched[0]["OBJECT_TYPE"], "UNCLASSIFIED")
         self.assertEqual(enriched[0]["OBJECT_TYPE_CODE"], "UNK")
 
-    def test_satcat_missing_match_rejects_entire_snapshot(self):
+    def test_satcat_missing_match_keeps_gp_record_as_unclassified(self):
         gp = MODULE.validate_catalogue([valid_record()])[0]
-        with self.assertRaises(MODULE.CatalogueError):
-            MODULE.enrich_with_satcat(gp, [])
+        enriched = MODULE.enrich_with_satcat([gp], [])
+        self.assertEqual(len(enriched), 1)
+        self.assertEqual(enriched[0]["NORAD_CAT_ID"], 25544)
+        self.assertEqual(enriched[0]["OBJECT_TYPE"], "UNCLASSIFIED")
+        self.assertEqual(enriched[0]["OBJECT_TYPE_CODE"], "UNK")
+        self.assertEqual(enriched[0]["OBJECT_TYPE_SOURCE"], "SATCAT metadata unavailable")
+        self.assertFalse(enriched[0]["SATCAT_METADATA_AVAILABLE"])
+        self.assertEqual(enriched[0]["SATCAT_MATCH_STATUS"], "NO_MATCH")
 
     def test_satcat_missing_type_rejects_entire_snapshot(self):
         gp = MODULE.validate_catalogue([valid_record()])[0]
