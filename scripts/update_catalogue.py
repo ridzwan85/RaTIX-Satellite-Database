@@ -105,8 +105,8 @@ def enrich_with_satcat(
     satcat_records: Any,
 ) -> list[dict[str, Any]]:
     """Join authoritative SATCAT metadata to GP elements by NORAD catalog ID."""
-    if not isinstance(satcat_records, list) or not satcat_records:
-        raise CatalogueError("SATCAT response must be a non-empty JSON array")
+    if not isinstance(satcat_records, list):
+        raise CatalogueError("SATCAT response must be a JSON array")
     satcat_by_id: dict[int, dict[str, Any]] = {}
     for index, record in enumerate(satcat_records):
         if not isinstance(record, dict):
