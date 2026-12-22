@@ -129,16 +129,24 @@ def enrich_with_satcat(
     for gp in gp_records:
         norad_id = int(gp["NORAD_CAT_ID"])
         metadata = satcat_by_id.get(norad_id)
+        row = dict(gp)
         if metadata is None:
-            raise CatalogueError(
-                f"NORAD {norad_id} has GP orbital elements but no matching SATCAT record"
-            )
+            # CelesTrak GP can publish orbital elements before the corresponding
+            # SATCAT row is available. Keep the valid GP record, but never
+            # invent SATCAT metadata or reject the entire catalogue snapshot.
+            row["OBJECT_TYPE"] = "UNCLASSIFIED"
+            row["OBJECT_TYPE_CODE"] = "UNK"
+            row["OBJECT_TYPE_SOURCE"] = "SATCAT metadata unavailable"
+            row["SATCAT_METADATA_AVAILABLE"] = False
+            row["SATCAT_MATCH_STATUS"] = "NO_MATCH"
+            enriched.append(row)
+            continue
+
         raw_type = str(metadata.get("OBJECT_TYPE") or "").strip().upper()
         if raw_type not in SATCAT_TYPE_LABELS:
             raise CatalogueError(
                 f"NORAD {norad_id} has missing or unsupported SATCAT OBJECT_TYPE"
             )
-        row = dict(gp)
         for field in metadata_fields:
             if metadata.get(field) is not None:
                 row[field] = metadata[field]
@@ -146,6 +154,7 @@ def enrich_with_satcat(
         row["OBJECT_TYPE_CODE"] = raw_type
         row["OBJECT_TYPE_SOURCE"] = "CelesTrak SATCAT"
         row["SATCAT_METADATA_AVAILABLE"] = True
+        row["SATCAT_MATCH_STATUS"] = "MATCHED"
         enriched.append(row)
     return enriched
 
