@@ -80,7 +80,7 @@ class CatalogueValidationTests(unittest.TestCase):
 
     def test_satcat_missing_match_keeps_gp_record_as_unclassified(self):
         gp = MODULE.validate_catalogue([valid_record()])[0]
-        enriched = MODULE.enrich_with_satcat([gp], [])
+        enriched = MODULE.enrich_with_satcat(gp, [])
         self.assertEqual(len(enriched), 1)
         self.assertEqual(enriched[0]["NORAD_CAT_ID"], 25544)
         self.assertEqual(enriched[0]["OBJECT_TYPE"], "UNCLASSIFIED")
