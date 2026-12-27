@@ -8,5 +8,7 @@
   "sha256": "2a3572a7c9db111d90a52e4a4ee0bcb08b837a311f2d59ff3aa61cdc3aa68907",
   "source": "CelesTrak GP active group + SATCAT metadata",
   "source_url": "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json",
-  "updated_at_utc": "2026-12-26T21:48:24.482474Z"
+  "updated_at_utc": "2026-12-26T21:48:24.482474Z",
+  "upstream_file_mtime": "2026-12-27 06:05:29 UTC",
+  "last_checked_at_utc": "2026-12-27T06:32:24Z"
 }
