@@ -1,14 +1,7 @@
 name: Update satellite catalogue
 
 on:
-  push:
-    branches:
-      - main
-      - feature/bootstrap-celestrak-database
-      - feature/enrich-gp-with-satcat-metadata
-  pull_request:
-    branches:
-      - main
+  # Avoid repeated large GROUP=active downloads on pushes and pull requests.
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
