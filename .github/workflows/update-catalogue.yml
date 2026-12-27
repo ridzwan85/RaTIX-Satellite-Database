@@ -1,7 +1,11 @@
 name: Update satellite catalogue
 
 on:
-  # Avoid repeated large GROUP=active downloads on pushes and pull requests.
+  # Pushes run validation; the GP directory timestamp gate prevents redundant
+  # large GROUP=active downloads. Scheduled refresh remains every six hours.
+  push:
+    branches:
+      - main
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
