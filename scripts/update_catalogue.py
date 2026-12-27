@@ -19,6 +19,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 SOURCE_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"
+GP_DIRECTORY_URL = "https://celestrak.org/NORAD/elements/jsonDir.php"
+GP_DIRECTORY_CACHE_MAX_AGE_SECONDS = 60 * 60
 SATCAT_SOURCE_URL = "https://celestrak.org/pub/satcat.csv"
 SATCAT_CACHE_MAX_AGE_SECONDS = 24 * 60 * 60
 SATCAT_TYPE_LABELS = {"PAY": "PAY", "R/B": "R/B", "DEB": "DEB", "UNK": "UNCLASSIFIED"}
@@ -174,9 +176,11 @@ def download_json(url: str = SOURCE_URL, attempts: int = 5, timeout: int = 180) 
                 raise CatalogueError("Upstream returned an empty response")
             return payload
         except HTTPError as exc:
-            last_error = exc
-            if exc.code not in retryable_http_statuses:
-                raise CatalogueError(f"Non-retryable upstream HTTP {exc.code}: {exc.reason}") from exc
+            # CelesTrak requires clients to stop on every HTTP error. Retrying a
+            # 403 can extend an IP-level block, so HTTP responses are never retried.
+            raise CatalogueError(
+                f"Upstream HTTP {exc.code}: {exc.reason}; request stopped without retry"
+            ) from exc
         except (URLError, TimeoutError) as exc:
             last_error = exc
 
@@ -191,7 +195,56 @@ def download_json(url: str = SOURCE_URL, attempts: int = 5, timeout: int = 180) 
     )
 
 
-def atomic_write(path: Path, content: bytes) -> None:
+def get_gp_directory_mtime(root: Path) -> str:
+    """Read the GP directory timestamp, caching it for at least one hour.
+
+    This avoids downloading GROUP=active again when CelesTrak has not published
+    a new GP dataset, which can otherwise result in an enforced HTTP 403.
+    """
+    cache_path = root / "data" / "gp-directory-cache.json"
+    now = datetime.now(timezone.utc)
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            checked_at = datetime.fromisoformat(cached["checked_at_utc"].replace("Z", "+00:00"))
+            age = (now - checked_at).total_seconds()
+            if 0 <= age < GP_DIRECTORY_CACHE_MAX_AGE_SECONDS:
+                return str(cached["file_mtime"])
+        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+            pass
+
+    payload = download_json(GP_DIRECTORY_URL)
+    try:
+        directory = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CatalogueError(f"GP directory response is not valid JSON: {exc}") from exc
+    if not isinstance(directory, list) or not directory:
+        raise CatalogueError("GP directory response is empty or has an unexpected format")
+    entries = [entry for entry in directory if isinstance(entry, dict) and entry.get("FILE_MTIME")]
+    if not entries:
+        raise CatalogueError("GP directory response does not contain FILE_MTIME")
+    file_mtime = max(str(entry["FILE_MTIME"]) for entry in entries)
+    cache = {
+        "checked_at_utc": now.isoformat().replace("+00:00", "Z"),
+        "file_mtime": file_mtime,
+        "source_url": GP_DIRECTORY_URL,
+    }
+    atomic_write(cache_path, (json.dumps(cache, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    return file_mtime
+
+
+def read_previous_manifest(root: Path) -> dict[str, Any]:
+    manifest_path = root / "latest.json"
+    if not manifest_path.exists():
+        return {}
+    try:
+        value = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def atomic_write(path: Path, content: bytes):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
@@ -222,7 +275,7 @@ def prune_snapshots(root: Path, keep: int = 10) -> None:
         path.unlink(missing_ok=True)
 
 
-def publish(payload: bytes, root: Path) -> dict[str, Any]:
+def publish(payload: bytes, root: Path, upstream_file_mtime: str | None = None) -> dict[str, Any]:
     try:
         decoded = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -234,6 +287,13 @@ def publish(payload: bytes, root: Path) -> dict[str, Any]:
         try:
             previous = json.loads(manifest_path.read_text(encoding="utf-8"))
             if previous.get("sha256") == digest:
+                if upstream_file_mtime:
+                    previous["upstream_file_mtime"] = upstream_file_mtime
+                    previous["last_checked_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                    atomic_write(
+                        manifest_path,
+                        (json.dumps(previous, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+                    )
                 print(f"Catalogue unchanged ({len(records)} records, sha256 {digest})")
                 return previous
         except (OSError, json.JSONDecodeError, AttributeError):
@@ -254,6 +314,8 @@ def publish(payload: bytes, root: Path) -> dict[str, Any]:
         "sha256": digest,
         "record_count": len(records),
         "latest_epoch_utc": newest_epoch,
+        "upstream_file_mtime": upstream_file_mtime,
+        "last_checked_at_utc": now.isoformat().replace("+00:00", "Z"),
     }
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     atomic_write(manifest_path, manifest_bytes)
@@ -269,7 +331,19 @@ def main() -> int:
     parser.add_argument("--satcat-input", type=Path, help="Use a local SATCAT CSV fixture instead of fetching CelesTrak")
     args = parser.parse_args()
     try:
-        payload = args.input.read_bytes() if args.input else download_json()
+        upstream_file_mtime = None
+        if args.input:
+            payload = args.input.read_bytes()
+        else:
+            upstream_file_mtime = get_gp_directory_mtime(args.root)
+            previous_manifest = read_previous_manifest(args.root)
+            if previous_manifest.get("upstream_file_mtime") == upstream_file_mtime:
+                print(
+                    "CelesTrak GP data has not changed since the last successful "
+                    f"download ({upstream_file_mtime}); skipping GROUP=active fetch."
+                )
+                return 0
+            payload = download_json()
         try:
             gp_records = json.loads(payload.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -336,7 +410,7 @@ def main() -> int:
         validated_gp, _ = validate_catalogue(gp_records)
         enriched = enrich_with_satcat(validated_gp, satcat_records)
         enriched_payload = (json.dumps(enriched, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
-        publish(enriched_payload, args.root)
+        publish(enriched_payload, args.root, upstream_file_mtime=upstream_file_mtime)
     except (OSError, CatalogueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
