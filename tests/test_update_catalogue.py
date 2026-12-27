@@ -124,12 +124,29 @@ class CatalogueValidationTests(unittest.TestCase):
         self.assertEqual(payload, b"[]")
         self.assertEqual(calls, [180, 180, 180])
 
+    def test_download_stops_immediately_on_http_403(self):
+        from urllib.error import HTTPError
+        calls = []
+        def forbidden_urlopen(request, timeout):
+            calls.append(timeout)
+            raise HTTPError(request.full_url, 403, "Forbidden", hdrs=None, fp=None)
+
+        original_urlopen = MODULE.urlopen
+        try:
+            MODULE.urlopen = forbidden_urlopen
+            with self.assertRaisesRegex(MODULE.CatalogueError, "HTTP 403"):
+                MODULE.download_json(attempts=5, timeout=30)
+        finally:
+            MODULE.urlopen = original_urlopen
+        self.assertEqual(calls, [30])
+
     def test_publish_creates_manifest_and_snapshot(self):
         payload = json.dumps([valid_record()]).encode("utf-8")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            manifest = MODULE.publish(payload, root)
+            manifest = MODULE.publish(payload, root, upstream_file_mtime="2026-12-27 04:05:28 UTC")
             self.assertEqual(manifest["record_count"], 1)
+            self.assertEqual(manifest["upstream_file_mtime"], "2026-12-27 04:05:28 UTC")
             self.assertTrue((root / "latest.json").exists())
             self.assertTrue((root / manifest["file"]).exists())
 
